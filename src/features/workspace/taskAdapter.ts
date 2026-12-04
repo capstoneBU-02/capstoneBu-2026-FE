@@ -89,6 +89,8 @@ function readTabNote(value: unknown, path: string): TabResultNote {
     beat: note.number('beat'),
     duration: note.number('duration'),
     confidence: note.number('confidence'),
+    low_confidence: note.nullable('low_confidence', readBoolean) ?? false,
+    playable: note.nullable('playable', readBoolean) ?? true,
   }
 }
 
@@ -127,6 +129,8 @@ export function tabTranscriptionOf(
       string: note.string,
       fret: note.fret,
       confidence: note.confidence,
+      lowConfidence: note.low_confidence ?? false,
+      playable: note.playable ?? true,
     })),
   }
 }

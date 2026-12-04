@@ -148,12 +148,33 @@ test('each bar must fill the time signature exactly', () => {
     ]),
   )
   assert.match(short, /bars\[1\]/)
-  assert.match(short, /12/)
-  assert.match(short, /16/)
+  assert.match(short, /36/)
+  assert.match(short, /48/)
   const waltz = parseTabScore(
     scoreWith([[{ duration: 2, dotted: true }]], { timeSignature: [3, 4] }),
   )
   assert.equal(waltz.ok, true, waltz.error)
+  const tripletBar = parseTabScore(
+    scoreWith([
+      [
+        { duration: 8, tuplet: 3, notes: [{ string: 1, fret: 0 }] },
+        { duration: 8, tuplet: 3, notes: [{ string: 1, fret: 2 }] },
+        { duration: 8, tuplet: 3, notes: [{ string: 1, fret: 3 }] },
+        rest,
+        rest,
+        rest,
+      ],
+    ]),
+  )
+  assert.equal(tripletBar.ok, true, tripletBar.error)
+  assert.match(
+    errorOf(scoreWith([[{ duration: 8, tuplet: 5 }, rest, rest, rest]])),
+    /tuplet/,
+  )
+  assert.match(
+    errorOf(scoreWith([[{ duration: 16, tuplet: 3 }, rest, rest, rest]])),
+    /tuplet/,
+  )
   assert.match(
     errorOf(scoreWith([[rest, rest, rest, rest]], { timeSignature: [4, 3] })),
     /timeSignature/,

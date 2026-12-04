@@ -28,10 +28,11 @@ const transcription = (notes, extra = {}) => ({
 })
 
 // [string, fret] or [string, fret, tied]; no notes for a rest.
-const beat = (duration, notes = [], dotted = false) => ({
+const beat = (duration, notes = [], dotted = false, extra = {}) => ({
   duration,
   dotted,
   palmMute: false,
+  ...extra,
   notes: notes.map(([string, fret, tied = false]) => ({
     string,
     fret,
@@ -39,6 +40,9 @@ const beat = (duration, notes = [], dotted = false) => ({
     tieFromPrevious: tied,
   })),
 })
+
+const triplet = (duration, notes = []) =>
+  beat(duration, notes, false, { tuplet: 3 })
 
 const bar = (number, startSeconds, beats) => ({ number, startSeconds, beats })
 
@@ -129,7 +133,7 @@ test('lengths take dotted values and tie what no single value holds', () => {
   ])
 })
 
-test('triplets snap to the nearest sixteenth and leave no gap between them', () => {
+test('triplets keep their three-per-beat grid and split across beats cleanly', () => {
   const third = 1 / 3
   const score = convert(
     transcription([
@@ -140,22 +144,37 @@ test('triplets snap to the nearest sixteenth and leave no gap between them', () 
     ]),
   )
   assert.deepEqual(score.bars[0].beats, [
-    beat(16, [[1, 0]]),
-    beat(8, [[1, 1]]),
-    beat(16, [[1, 2]]),
+    triplet(8, [[1, 0]]),
+    triplet(8, [[1, 1]]),
+    triplet(8, [[1, 2]]),
     beat(2, [[1, 3]], true),
   ])
 })
 
-test('a note ends where its own end snaps, not after its rounded length', () => {
-  // From the second triplet eighth to the second beat's last triplet eighth.
+test('a triplet note crossing a beat boundary ties across both triplet beats', () => {
+  // From the second triplet eighth (1/3) to the second beat's last triplet eighth (5/3).
   const score = convert(transcription([note(1 / 3, 4 / 3, 1, 0)]))
   assert.deepEqual(score.bars[0].beats, [
-    beat(16),
-    beat(4, [[1, 0]], true),
-    beat(16),
+    triplet(8),
+    triplet(4, [[1, 0]]),
+    triplet(4, [[1, 0, true]]),
+    triplet(8),
     beat(2),
   ])
+})
+
+test('lowConfidence and playable flags pass through to tab notes', () => {
+  const score = convert(
+    transcription([
+      note(0, 1, 1, 0, { lowConfidence: true }),
+      note(1, 1, 2, 15, { playable: false }),
+      note(2, 2, 3, 2),
+    ]),
+  )
+  assert.equal(score.bars[0].beats[0].notes[0].lowConfidence, true)
+  assert.equal(score.bars[0].beats[0].notes[0].playable, undefined)
+  assert.equal(score.bars[0].beats[1].notes[0].playable, false)
+  assert.equal(score.bars[0].beats[2].notes[0].lowConfidence, undefined)
 })
 
 test('a chord lasts as long as the notes it keeps', () => {

@@ -13,11 +13,14 @@ export interface TabNote {
   // Holds the same string's note from the previous beat, across a bar line
   // too; shown as `(2)` with an arc.
   readonly tieFromPrevious: boolean
+  readonly lowConfidence?: boolean
+  readonly playable?: boolean
 }
 
 export interface TabBeat {
   readonly duration: TabDuration
   readonly dotted: boolean
+  readonly tuplet?: 3
   // Palm-muted beats that follow each other form one P.M. run.
   readonly palmMute: boolean
   // Empty for a rest.
@@ -41,16 +44,19 @@ export interface TabScore {
   readonly endSeconds: number
 }
 
-// Sixteenth notes per duration; a dot adds half.
+// 12 ticks per quarter beat: sixteenths are 3 ticks, eighth triplets 4 ticks.
 export const DURATION_TICKS: Readonly<Record<TabDuration, number>> = {
-  1: 16,
-  2: 8,
-  4: 4,
-  8: 2,
-  16: 1,
+  1: 48,
+  2: 24,
+  4: 12,
+  8: 6,
+  16: 3,
 }
 
-export function beatTicks(beat: Pick<TabBeat, 'duration' | 'dotted'>): number {
+export function beatTicks(
+  beat: Pick<TabBeat, 'duration' | 'dotted' | 'tuplet'>,
+): number {
   const ticks = DURATION_TICKS[beat.duration]
+  if (beat.tuplet === 3) return (ticks * 2) / 3
   return beat.dotted ? ticks * 1.5 : ticks
 }

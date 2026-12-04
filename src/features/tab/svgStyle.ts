@@ -6,6 +6,8 @@
 export const TAB_COLORS = {
   ink: '#141412',
   secondary: '#75726b',
+  lowConfidence: '#9b968c',
+  unplayable: '#c2410c',
   line: '#c9c5bc',
   bar: '#a3a098',
   mask: '#fff',

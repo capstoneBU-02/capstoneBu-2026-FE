@@ -148,6 +148,8 @@ export interface TabResultNote {
   // In beats, already cut at the next onset.
   readonly duration: number
   readonly confidence: number
+  readonly low_confidence?: boolean
+  readonly playable?: boolean
 }
 
 // GET /segments/{segment_id}/processing-status. stem is the newest stem for
