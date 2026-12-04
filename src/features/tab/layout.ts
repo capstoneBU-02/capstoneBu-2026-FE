@@ -21,7 +21,7 @@ export const TAB_METRICS = {
   top: 26,
   stemGap: 6,
   stem: 14,
-  bottom: 8,
+  bottom: 14,
   rowGap: 22,
   maxBarsPerRow: 4,
   barPadLeft: 14,
@@ -91,7 +91,7 @@ export interface TabPlacedBeat {
   readonly indexInBar: number
   readonly row: number
   readonly x: number
-  // Sixteenths from the start of the bar.
+  // Ticks from the start of the bar (12 ticks per quarter beat).
   readonly tick: number
   readonly beat: TabBeat
 }
@@ -103,7 +103,7 @@ export interface TabLayout {
   readonly rowHeight: number
   readonly staffHeight: number
   readonly barsPerRow: number
-  // Sixteenths per beam group: a quarter, or a dotted quarter in 6/8.
+  // Ticks per beam group: a quarter (12), or a dotted quarter in 6/8 (18).
   readonly beamGroupTicks: number
   readonly rows: readonly TabRowBox[]
   readonly bars: readonly TabBarBox[]
@@ -129,7 +129,7 @@ export function beamGroupTicks([beats, unit]: readonly [
   number,
 ]): number {
   const compound = unit >= 8 && beats % 3 === 0
-  return compound ? (3 * 16) / unit : 4
+  return compound ? (3 * 48) / unit : 12
 }
 
 interface Reach {
@@ -150,7 +150,8 @@ interface BarSpacing {
 }
 
 const weightOf = (beat: TabBeat) =>
-  DURATION_WEIGHT[beat.duration] * (beat.dotted ? DOT_WEIGHT : 1)
+  DURATION_WEIGHT[beat.duration] *
+  (beat.dotted ? DOT_WEIGHT : beat.tuplet === 3 ? 2 / 3 : 1)
 
 // How far the marks a beat draws on the staff reach from its x.
 function reachOf(beat: TabBeat): Reach {

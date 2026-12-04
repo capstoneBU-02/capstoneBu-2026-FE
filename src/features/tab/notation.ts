@@ -76,12 +76,24 @@ export interface HammerOnMark {
   readonly y: number
 }
 
+export interface TupletMark {
+  readonly row: number
+  readonly x1: number
+  readonly x2: number
+  readonly y: number
+  readonly textX: number
+  readonly bracket: boolean
+}
+
 const HALF_STEM_RATIO = 0.55
 const SECOND_BEAM_GAP = 4
 const STUB_BEAM = 6
 const TIE_DROP = 6
 const PALM_MUTE_RISE = 6
 const PALM_MUTE_LINE_GAP = 3
+const TUPLET_BEAT_TICKS = 12
+const TUPLET_DROP = 7
+const TUPLET_BRACKET_REACH = 4
 
 const isNote = (placed: TabPlacedBeat) => placed.beat.notes.length > 0
 
@@ -270,4 +282,40 @@ export function hammerOnMarks(layout: TabLayout): readonly HammerOnMark[] {
         }
       }),
   )
+}
+
+// Triplet beats within the same 12-tick beat share one "3" mark below the
+// stems; un-beamed groups (quarter triplets or rests) also show a bracket.
+export function tupletMarks(layout: TabLayout): readonly TupletMark[] {
+  const runs: TabPlacedBeat[][] = []
+  layout.beats.forEach((placed, index) => {
+    if (placed.beat.tuplet !== 3) return
+    const run = runs.at(-1)
+    const prev = layout.beats[index - 1]
+    const sameBeat =
+      run !== undefined &&
+      prev?.beat.tuplet === 3 &&
+      prev.barIndex === placed.barIndex &&
+      Math.floor(prev.tick / TUPLET_BEAT_TICKS) ===
+        Math.floor(placed.tick / TUPLET_BEAT_TICKS)
+    if (sameBeat) run.push(placed)
+    else runs.push([placed])
+  })
+  return runs.map((run): TupletMark => {
+    const first = run[0]
+    const last = run.at(-1)!
+    const beamed =
+      run.length >= 2 &&
+      run.every((placed) => isNote(placed) && placed.beat.duration === 8)
+    const x1 = beamed ? first.x : first.x - TUPLET_BRACKET_REACH
+    const x2 = beamed ? last.x : last.x + TUPLET_BRACKET_REACH
+    return {
+      row: first.row,
+      x1,
+      x2,
+      y: stemTop(layout, first.row) + TAB_METRICS.stem + TUPLET_DROP,
+      textX: (x1 + x2) / 2,
+      bracket: !beamed,
+    }
+  })
 }
