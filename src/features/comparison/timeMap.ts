@@ -59,29 +59,56 @@ function regionAnchors(regions: readonly RegionTimes[]): readonly Anchor[] {
     .sort((a, b) => a.baseline - b.baseline || a.performance - b.performance)
 }
 
-// Regions that touch share one pair.
-function withoutRepeats(anchors: readonly Anchor[]): readonly Anchor[] {
-  return anchors.filter((anchor, index) => {
-    const previous = anchors[index - 1]
-    return (
-      previous?.baseline !== anchor.baseline ||
-      previous.performance !== anchor.performance
-    )
-  })
+function midpoint(anchors: readonly Anchor[]): Anchor {
+  const mean = (clock: Clock) =>
+    anchors.reduce((total, anchor) => total + anchor[clock], 0) / anchors.length
+  return { baseline: mean('baseline'), performance: mean('performance') }
 }
 
-function isIncreasing(anchors: readonly Anchor[]) {
-  return anchors.every((anchor, index) => {
-    const previous = anchors[index - 1]
-    return (
-      !previous ||
-      (anchor.baseline > previous.baseline &&
-        anchor.performance > previous.performance)
-    )
-  })
+function inMilliseconds(seconds: number) {
+  return Math.round(seconds * 1_000)
+}
+
+// Regions that touch report their shared edge once each. The server cuts
+// overlapping regions apart in a straight line, so the two can place that
+// edge a few hundredths of a second apart in the performance. The edge is
+// taken to lie halfway between them.
+function withSharedEdgesJoined(anchors: readonly Anchor[]): readonly Anchor[] {
+  const firsts = anchors.flatMap((anchor, index) =>
+    index > 0 &&
+    inMilliseconds(anchors[index - 1].baseline) ===
+      inMilliseconds(anchor.baseline)
+      ? []
+      : [index],
+  )
+  return firsts.map((first, index) =>
+    midpoint(anchors.slice(first, firsts[index + 1])),
+  )
+}
+
+function rises(from: Anchor, to: Anchor) {
+  return to.baseline > from.baseline && to.performance > from.performance
+}
+
+function contradicts(anchor: Anchor, other: Anchor) {
+  return anchor !== other && !rises(anchor, other) && !rises(other, anchor)
+}
+
+// The boundary that goes against the most others is left out first, until
+// the rest agree. When boundaries go against each other in equal measure
+// there is no telling which is right, so all of them are left out and the
+// time between follows the boundaries around them.
+function agreeing(anchors: readonly Anchor[]): readonly Anchor[] {
+  const counts = anchors.map(
+    (anchor) => anchors.filter((other) => contradicts(anchor, other)).length,
+  )
+  const most = Math.max(0, ...counts)
+  if (most === 0) return anchors
+  return agreeing(anchors.filter((_, index) => counts[index] < most))
 }
 
 // A region at the section edge knows that edge better than the file length.
+// A boundary past either edge is left out.
 function anchorsFor(
   regions: readonly RegionTimes[],
   sectionSeconds: number,
@@ -92,23 +119,26 @@ function anchorsFor(
     baseline: sectionSeconds,
     performance: performanceSeconds,
   }
-  const inner = regionAnchors(regions)
+  const inner = agreeing(withSharedEdgesJoined(regionAnchors(regions)))
   const first = inner[0]
   const last = inner.at(-1)
-  const reachesStart =
+  const from =
     first &&
     (isSameMoment(first.baseline, start.baseline) ||
       isSameMoment(first.performance, start.performance))
-  const reachesEnd =
+      ? first
+      : start
+  const to =
     last &&
     (isSameMoment(last.baseline, end.baseline) ||
       isSameMoment(last.performance, end.performance))
-  const anchors = withoutRepeats([
-    ...(reachesStart ? [] : [start]),
-    ...inner,
-    ...(reachesEnd ? [] : [end]),
-  ])
-  return isIncreasing(anchors) ? anchors : [start, end]
+      ? last
+      : end
+  if (!rises(from, to)) return [start, end]
+  const inside = inner.filter(
+    (anchor) => rises(from, anchor) && rises(anchor, to),
+  )
+  return [from, ...inside, to]
 }
 
 function convert(
