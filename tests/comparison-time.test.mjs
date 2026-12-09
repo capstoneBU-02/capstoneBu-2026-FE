@@ -69,11 +69,7 @@ test('regions are read in time order and may share a boundary', () => {
 
 for (const [name, regions] of [
   ['go back in the performance', [region(2, 4, 6, 7), region(5, 6, 3, 4)]],
-  ['overlap', [region(2, 5, 3, 6), region(4, 6, 7, 8)]],
   ['have no length in the performance', [region(2, 4, 6, 6)]],
-  ['disagree on a shared boundary', [region(2, 4, 3, 5), region(4, 6, 6, 7)]],
-  ['run past the performance', [region(2, 4, 3, 25)]],
-  ['run past the section', [region(2, 12, 3, 5)]],
 ]) {
   test(`regions that ${name} fall back to one line`, () => {
     const map = createTimeMap(regions, 10, 20)
@@ -82,6 +78,108 @@ for (const [name, regions] of [
     near(map.toBaseline(10), 5)
   })
 }
+
+test('regions that place a shared boundary apart meet halfway', () => {
+  const map = createTimeMap([region(2, 4, 3, 5), region(4, 6, 6, 7)], 10, 20)
+
+  near(map.toPerformance(2), 3)
+  near(map.toPerformance(4), 5.5)
+  near(map.toPerformance(6), 7)
+  near(map.toBaseline(5.5), 4)
+})
+
+test('boundaries that contradict each other leave the rest in place', () => {
+  const map = createTimeMap([region(2, 5, 3, 6), region(4, 6, 7, 8)], 10, 20)
+
+  near(map.toPerformance(2), 3)
+  near(map.toPerformance(4), 5.5)
+  near(map.toPerformance(6), 8)
+  near(map.toBaseline(8), 6)
+})
+
+test('a boundary against most of the others is left out, even at an edge', () => {
+  const late = createTimeMap(
+    [
+      region(1, 3, 1, 3),
+      region(3, 6, 3, 6),
+      region(6, 8, 6, 8),
+      region(9, 10, 2, 2.5),
+    ],
+    10,
+    12,
+  )
+  near(late.toPerformance(3), 3)
+  near(late.toPerformance(8), 8)
+  near(late.toPerformance(10), 12)
+
+  const early = createTimeMap(
+    [region(0, 1, 9, 9.5), region(2, 4, 2, 4), region(5, 7, 5, 7)],
+    10,
+    12,
+  )
+  near(early.toPerformance(0), 0)
+  near(early.toPerformance(2), 2)
+  near(early.toPerformance(7), 7)
+})
+
+test('boundaries a millisecond apart are not joined', () => {
+  const map = createTimeMap(
+    [region(2, 5, 3, 9.1), region(5.001, 7, 9.2, 11)],
+    10,
+    20,
+  )
+
+  near(map.toPerformance(5), 9.1)
+  near(map.toPerformance(5.001), 9.2)
+})
+
+test('a boundary past the performance or the section is left out', () => {
+  for (const regions of [[region(2, 4, 3, 25)], [region(2, 12, 3, 5)]]) {
+    const map = createTimeMap(regions, 10, 20)
+
+    near(map.toPerformance(2), 3)
+    near(map.toPerformance(10), 20)
+    near(map.toBaseline(3), 2)
+  }
+})
+
+// Comparison 3 from the second integration test, with the take as Chromium
+// decodes it. The server cut regions that overlapped, and the touching edges
+// at 5.529, 13.754 and 13.893 seconds differ by 79, 31 and 8 ms.
+test('touching regions that differ a little keep every other region', () => {
+  const map = createTimeMap(
+    [
+      region(4.505, 5.529, 7.5, 9.134),
+      region(5.529, 5.61, 9.213, 9.349),
+      region(10.472, 11.036, 17.461, 18.221),
+      region(13.189, 13.754, 21.989, 22.931),
+      region(13.754, 13.893, 22.9, 23.155),
+      region(13.893, 14.162, 23.163, 23.611),
+    ],
+    15,
+    24.982,
+  )
+
+  near(map.toPerformance(4.505), 7.5)
+  near(map.toPerformance(10.472), 17.461)
+  near(map.toPerformance(13.189), 21.989)
+  near(map.toPerformance(14.162), 23.611)
+  near(map.toBaseline(21.989), 13.189)
+  for (const [edge, low, high] of [
+    [5.529, 9.134, 9.213],
+    [13.754, 22.9, 22.931],
+    [13.893, 23.155, 23.163],
+  ]) {
+    const performance = map.toPerformance(edge)
+    assert.ok(
+      low <= performance && performance <= high,
+      `${edge} maps to ${performance}, outside ${low}–${high}`,
+    )
+  }
+  for (const time of [0, 5, 5.529, 5.6, 9, 13.5, 13.8, 14, 15]) {
+    near(map.toBaseline(map.toPerformance(time)), time)
+  }
+})
 
 test('a length that cannot be read leaves times unchanged', () => {
   for (const [section, performance] of [
