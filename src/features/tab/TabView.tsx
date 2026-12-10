@@ -1,6 +1,7 @@
 import { Fragment, memo, type Ref } from 'react'
 import {
   fretLabel,
+  labelHalf,
   PALM_MUTE_LABEL,
   stringLabels,
   stringY,
@@ -13,6 +14,7 @@ import {
   palmMuteMarks,
   rhythmMarks,
   tieMarks,
+  tupletMarks,
 } from './notation.ts'
 import { TAB_COLORS, TAB_FONT } from './svgStyle.ts'
 import { RestGlyph, SvgText } from './tabGlyphs.tsx'
@@ -166,20 +168,42 @@ function Notes({ layout }: { readonly layout: TabLayout }) {
     }
     return (
       <Fragment key={index}>
-        {placed.beat.notes.map((note) => (
-          <SvgText
-            key={note.string}
-            x={placed.x}
-            y={stringY(layout, placed.row, note.string)}
-            text={fretLabel(note)}
-            size={TAB_METRICS.fretSize}
-            weight={700}
-            color={TAB_COLORS.ink}
-            mask
-            mark="fret"
-            bar={bar}
-          />
-        ))}
+        {placed.beat.notes.map((note) => {
+          const y = stringY(layout, placed.row, note.string)
+          const unplayable = note.playable === false
+          const color = unplayable
+            ? TAB_COLORS.unplayable
+            : note.lowConfidence
+              ? TAB_COLORS.lowConfidence
+              : TAB_COLORS.ink
+          const half = labelHalf(note)
+          return (
+            <Fragment key={note.string}>
+              <SvgText
+                x={placed.x}
+                y={y}
+                text={fretLabel(note)}
+                size={TAB_METRICS.fretSize}
+                weight={700}
+                color={color}
+                mask
+                mark="fret"
+                bar={bar}
+              />
+              {unplayable && (
+                <line
+                  data-mark="unplayable"
+                  x1={placed.x - half}
+                  y1={y + TAB_METRICS.fretSize * 0.45}
+                  x2={placed.x + half}
+                  y2={y + TAB_METRICS.fretSize * 0.45}
+                  stroke={TAB_COLORS.unplayable}
+                  strokeWidth={1.3}
+                />
+              )}
+            </Fragment>
+          )
+        })}
       </Fragment>
     )
   })
@@ -256,6 +280,55 @@ function Rhythm({ layout }: { readonly layout: TabLayout }) {
           r={1.4}
           fill={ink}
         />
+      ))}
+      {tupletMarks(layout).map((mark, index) => (
+        <Fragment key={`tuplet-${index}`}>
+          {mark.bracket && mark.x2 > mark.x1 && (
+            <>
+              <line
+                data-mark="tuplet-bracket"
+                x1={mark.x1}
+                y1={mark.y - 3}
+                x2={mark.x1}
+                y2={mark.y}
+                stroke={ink}
+              />
+              <line
+                data-mark="tuplet-bracket"
+                x1={mark.x1}
+                y1={mark.y}
+                x2={mark.textX - 5}
+                y2={mark.y}
+                stroke={ink}
+              />
+              <line
+                data-mark="tuplet-bracket"
+                x1={mark.textX + 5}
+                y1={mark.y}
+                x2={mark.x2}
+                y2={mark.y}
+                stroke={ink}
+              />
+              <line
+                data-mark="tuplet-bracket"
+                x1={mark.x2}
+                y1={mark.y - 3}
+                x2={mark.x2}
+                y2={mark.y}
+                stroke={ink}
+              />
+            </>
+          )}
+          <SvgText
+            x={mark.textX}
+            y={mark.y}
+            text="3"
+            size={TAB_METRICS.smallSize}
+            weight={400}
+            color={ink}
+            mark="tuplet"
+          />
+        </Fragment>
       ))}
     </>
   )

@@ -8,9 +8,9 @@ import type {
 import { MAX_BARS, MAX_BEATS_PER_BAR } from './parseTabScore.ts'
 
 // Turns notes already placed on a beat grid into bars the renderer can draw.
-// Onsets snap to the sixteenth, so triplets land on the nearest one; notes
-// on one onset form a chord, and a length that no single value holds or that
-// crosses a bar line goes on as ties. Rests keep to the beats.
+// 12 ticks per quarter beat supports both sixteenths (3 ticks) and triplets
+// (4 ticks per eighth triplet, 8 per quarter triplet). Notes on one onset form
+// a chord, and lengths across beat types or bar lines go on as ties.
 
 export interface PlacedNote {
   // Seconds from the start of the section.
@@ -24,6 +24,8 @@ export interface PlacedNote {
   readonly fret: number
   // 0 to 1; the surer note keeps a string two notes share.
   readonly confidence: number
+  readonly lowConfidence?: boolean
+  readonly playable?: boolean
 }
 
 export interface NoteTranscription {
@@ -34,28 +36,33 @@ export interface NoteTranscription {
   readonly notes: readonly PlacedNote[]
 }
 
-const TICKS_PER_BEAT = 4
+const TICKS_PER_BEAT = 12
 
 interface Piece {
   readonly ticks: number
   readonly duration: TabDuration
   readonly dotted: boolean
+  readonly tuplet?: 3
 }
 
 // Longest first; a sixteenth takes no dot.
 const PIECES: readonly Piece[] = [
-  { ticks: 16, duration: 1, dotted: false },
-  { ticks: 12, duration: 2, dotted: true },
-  { ticks: 8, duration: 2, dotted: false },
-  { ticks: 6, duration: 4, dotted: true },
-  { ticks: 4, duration: 4, dotted: false },
-  { ticks: 3, duration: 8, dotted: true },
-  { ticks: 2, duration: 8, dotted: false },
-  { ticks: 1, duration: 16, dotted: false },
+  { ticks: 48, duration: 1, dotted: false },
+  { ticks: 36, duration: 2, dotted: true },
+  { ticks: 24, duration: 2, dotted: false },
+  { ticks: 18, duration: 4, dotted: true },
+  { ticks: 12, duration: 4, dotted: false },
+  { ticks: 9, duration: 8, dotted: true },
+  { ticks: 6, duration: 8, dotted: false },
+  { ticks: 3, duration: 16, dotted: false },
 ]
 
-// Sixteenths from the first downbeat. A sound holds its chord; a rest has
-// no notes.
+const TRIPLET_PIECES: readonly Piece[] = [
+  { ticks: 8, duration: 4, dotted: false, tuplet: 3 },
+  { ticks: 4, duration: 8, dotted: false, tuplet: 3 },
+]
+
+// 12 ticks per quarter beat. A sound holds its chord; a rest has no notes.
 interface Span {
   readonly start: number
   readonly end: number
@@ -88,16 +95,22 @@ function surestPerString(notes: readonly PlacedNote[]): PlacedNote[] {
     .sort((a, b) => a.string - b.string)
 }
 
-const tabNoteOf = ({ string, fret }: PlacedNote): TabNote => ({
+const tabNoteOf = ({
+  string,
+  fret,
+  lowConfidence,
+  playable,
+}: PlacedNote): TabNote => ({
   string,
   fret,
   hammerOn: false,
   tieFromPrevious: false,
+  ...(lowConfidence ? { lowConfidence: true } : {}),
+  ...(playable === false ? { playable: false } : {}),
 })
 
 // Each onset sounds until the last of its kept notes ends, up to the next
-// onset. A note's end snaps on its own, so triplets that follow each other
-// leave no gap.
+// onset. A note's end snaps on its own so triplets and sixteenths keep exact ticks.
 function soundsOf(notes: readonly PlacedNote[]): readonly Span[] {
   const onsets = [...groupBy(notes, (note) => tickOf(note.beat))].sort(
     ([a], [b]) => a - b,
@@ -105,7 +118,7 @@ function soundsOf(notes: readonly PlacedNote[]): readonly Span[] {
   return onsets.map(([tick, group], index) => {
     const kept = surestPerString(group)
     const end = Math.max(
-      ...kept.map((note) => Math.max(tick + 1, tickOf(note.beat + note.beats))),
+      ...kept.map((note) => Math.max(tick + 3, tickOf(note.beat + note.beats))),
     )
     const next = onsets[index + 1]?.[0] ?? Infinity
     return {
@@ -137,12 +150,44 @@ function piecesOf(ticks: number): readonly Piece[] {
   return piece ? [piece, ...piecesOf(ticks - piece.ticks)] : []
 }
 
+function tripletPiecesOf(ticks: number): readonly Piece[] {
+  const pool = ticks % 4 === 0 ? TRIPLET_PIECES : [...TRIPLET_PIECES, ...PIECES]
+  const piece = pool.find((item) => item.ticks <= ticks)
+  return piece ? [piece, ...tripletPiecesOf(ticks - piece.ticks)] : []
+}
+
+function soundPiecesOf(from: number, to: number): readonly Piece[] {
+  const pieces: Piece[] = []
+  let at = from
+  while (at < to) {
+    const beatEnd =
+      Math.floor(at / TICKS_PER_BEAT) * TICKS_PER_BEAT + TICKS_PER_BEAT
+    if (at % 3 !== 0) {
+      const subEnd = Math.min(to, beatEnd)
+      pieces.push(...tripletPiecesOf(subEnd - at))
+      at = subEnd
+    } else if (to % 3 !== 0 && to < beatEnd) {
+      pieces.push(...tripletPiecesOf(to - at))
+      at = to
+    } else {
+      const straightEnd =
+        to % 3 === 0 ? to : Math.floor(to / TICKS_PER_BEAT) * TICKS_PER_BEAT
+      if (straightEnd > at) {
+        pieces.push(...piecesOf(straightEnd - at))
+        at = straightEnd
+      } else {
+        pieces.push(...tripletPiecesOf(to - at))
+        at = to
+      }
+    }
+  }
+  return pieces
+}
+
 // A rest of a beat or more starts a multiple of its own length into the bar,
 // so a half rest takes the first or the second half of a 4/4 bar; a shorter
-// one stays inside its beat. In 4/4 the rest after a sixteenth on the first
-// beat reads 8. 4 2, where the longest values first would give 2. 8.
-// Rests leave out the dotted quarter.
-const REST_PIECES = PIECES.filter((piece) => piece.ticks !== 6)
+// one stays inside its beat. Rests leave out the dotted quarter (18 ticks).
+const REST_PIECES = PIECES.filter((piece) => piece.ticks !== 18)
 
 function fitsRest(ticks: number, at: number, to: number, barStart: number) {
   const intoBar = at - barStart
@@ -154,13 +199,32 @@ function fitsRest(ticks: number, at: number, to: number, barStart: number) {
   )
 }
 
-// A sixteenth always fits, so every tick from `from` to `to` is taken.
 function restPiecesOf(from: number, to: number, barStart: number): Piece[] {
   const pieces: Piece[] = []
-  for (let at = from; at < to; at += pieces.at(-1)!.ticks)
-    pieces.push(
-      REST_PIECES.find((piece) => fitsRest(piece.ticks, at, to, barStart))!,
-    )
+  let at = from
+  while (at < to) {
+    const beatStart = Math.floor(at / TICKS_PER_BEAT) * TICKS_PER_BEAT
+    const beatEnd = beatStart + TICKS_PER_BEAT
+    const subEnd = Math.min(to, beatEnd)
+    if (at % 3 !== 0 || (subEnd < beatEnd && subEnd % 3 !== 0)) {
+      const piece =
+        at + 8 <= subEnd && (at === beatStart || at + 8 === beatEnd)
+          ? TRIPLET_PIECES[0]
+          : (TRIPLET_PIECES.find((item) => item.ticks <= subEnd - at) ??
+            PIECES.find((item) => item.ticks <= subEnd - at)!)
+      pieces.push(piece)
+      at += piece.ticks
+    } else {
+      const straightTo =
+        to % 3 === 0 ? to : Math.floor(to / TICKS_PER_BEAT) * TICKS_PER_BEAT
+      const cap = straightTo > at ? straightTo : subEnd
+      const piece = REST_PIECES.find((item) =>
+        fitsRest(item.ticks, at, cap, barStart),
+      )!
+      pieces.push(piece)
+      at += piece.ticks
+    }
+  }
   return pieces
 }
 
@@ -175,12 +239,13 @@ function beatsOf(
   const pieces =
     span.notes.length === 0
       ? restPiecesOf(from, to, barStart)
-      : piecesOf(to - from)
+      : soundPiecesOf(from, to)
   return pieces.map((piece, index) => {
     const tied = index > 0 || from > span.start
     return {
       duration: piece.duration,
       dotted: piece.dotted,
+      ...(piece.tuplet === 3 ? { tuplet: 3 as const } : {}),
       palmMute: false,
       notes: span.notes.map((note) => ({ ...note, tieFromPrevious: tied })),
     }
@@ -305,19 +370,20 @@ export function scoreFromNotes(input: NoteTranscription): TabScore | null {
   }
   const times = forward(
     filled(heardDownbeats(input.notes, meter), barSeconds),
-    beatSeconds / TICKS_PER_BEAT,
+    beatSeconds / 4,
   )
   const bars: TabBar[] = times.map((startSeconds, index) => {
+    const number = index + 1
     const start = (firstBar + index) * barTicks
     return {
-      number: index + 1,
+      number,
       startSeconds,
       beats: barBeats(spans, start, start + barTicks),
     }
   })
   return {
     tuning: [...input.tuning],
-    timeSignature: [beatsPerBar, 4],
+    timeSignature: [...input.timeSignature],
     bars,
     endSeconds: times.at(-1)! + barSeconds,
   }

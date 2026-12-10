@@ -13,6 +13,7 @@ import {
   palmMuteMarks,
   rhythmMarks,
   tieMarks,
+  tupletMarks,
 } from '../src/features/tab/notation.ts'
 import { parseTabScore } from '../src/features/tab/parseTabScore.ts'
 
@@ -121,7 +122,7 @@ test('beats run left to right inside their bar with their start ticks', () => {
   const firstBar = layout.beats.filter((beat) => beat.barIndex === 0)
   assert.deepEqual(
     firstBar.map((beat) => beat.tick),
-    [0, 2, 4, 6, 8, 10, 11, 12],
+    [0, 6, 12, 18, 24, 30, 33, 36],
   )
   for (const bar of layout.bars) {
     const beats = layout.beats.filter((beat) => beat.barIndex === bar.index)
@@ -628,4 +629,29 @@ test('a P.M. label stays over its run, clear of the next beat and the bar line',
       assert.equal(mark.lineX1, labelEnd + 3)
     }
   }
+})
+
+test('triplet beats beam together and show a 3 mark below', () => {
+  const tripletEighth = (fret) => ({
+    duration: 8,
+    tuplet: 3,
+    notes: [{ string: 1, fret }],
+  })
+  const score = scoreOf([
+    [
+      tripletEighth(0),
+      tripletEighth(2),
+      tripletEighth(3),
+      { duration: 4, tuplet: 3, notes: [{ string: 1, fret: 5 }] },
+      { duration: 8, tuplet: 3 },
+      quarterRest,
+      quarterRest,
+    ],
+  ])
+  const layout = layoutTab(score, 1280)
+  assert.deepEqual(beamGroups(layout), [[0, 1, 2]])
+  const marks = tupletMarks(layout)
+  assert.equal(marks.length, 2)
+  assert.equal(marks[0].bracket, false)
+  assert.equal(marks[1].bracket, true)
 })

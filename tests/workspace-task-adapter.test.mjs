@@ -478,6 +478,8 @@ test('a tab result keeps the tuning, tempo, meter and where each note sits', () 
     beat: 0,
     duration: 1,
     confidence: 0.91,
+    low_confidence: false,
+    playable: true,
   })
 })
 
@@ -536,5 +538,7 @@ test('a tab result becomes notes on a beat grid, highest string first', () => {
     string: 1,
     fret: 0,
     confidence: 0.38,
+    lowConfidence: true,
+    playable: true,
   })
 })

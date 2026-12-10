@@ -107,11 +107,16 @@ function parseTimeSignature(value: unknown): readonly [number, number] {
 
 function parseNote(value: unknown, path: string, strings: number): TabNote {
   const note = record(value, path)
+  const lowConfidence = flag(note.lowConfidence, `${path}.lowConfidence`)
+  const playable =
+    note.playable === undefined ? true : flag(note.playable, `${path}.playable`)
   return {
     string: integerIn(note.string, `${path}.string`, 1, strings),
     fret: integerIn(note.fret, `${path}.fret`, 0, MAX_FRET),
     hammerOn: flag(note.hammerOn, `${path}.hammerOn`),
     tieFromPrevious: flag(note.tieFromPrevious, `${path}.tieFromPrevious`),
+    ...(lowConfidence ? { lowConfidence: true } : {}),
+    ...(playable ? {} : { playable: false }),
   }
 }
 
@@ -123,6 +128,14 @@ function parseBeat(value: unknown, path: string, strings: number): TabBeat {
   }
   const dotted = flag(beat.dotted, `${path}.dotted`)
   if (dotted && duration === 16) fail(`${path}.dotted`, 'no dot on a sixteenth')
+  const tuplet = beat.tuplet
+  if (tuplet !== undefined) {
+    if (tuplet !== 3) fail(`${path}.tuplet`, '3')
+    if (dotted) fail(`${path}.tuplet`, 'no dot on a triplet')
+    if (duration !== 4 && duration !== 8) {
+      fail(`${path}.tuplet`, '4 or 8 for a triplet')
+    }
+  }
   const raw = beat.notes === undefined ? [] : list(beat.notes, `${path}.notes`)
   const notes = raw.map((note, index) =>
     parseNote(note, `${path}.notes[${index}]`, strings),
@@ -135,6 +148,7 @@ function parseBeat(value: unknown, path: string, strings: number): TabBeat {
   return {
     duration: duration as TabDuration,
     dotted,
+    ...(tuplet === 3 ? { tuplet: 3 as const } : {}),
     palmMute: flag(beat.palmMute, `${path}.palmMute`),
     notes,
   }
@@ -170,10 +184,7 @@ function parseBars(
     )
     const ticks = beats.reduce((total, beat) => total + beatTicks(beat), 0)
     if (ticks !== barTicks) {
-      fail(
-        `${path}.beats`,
-        `${barTicks} sixteenths to fill the bar, got ${ticks}`,
-      )
+      fail(`${path}.beats`, `${barTicks} ticks to fill the bar, got ${ticks}`)
     }
     bars.push({ number, startSeconds, beats })
   })
@@ -219,7 +230,7 @@ export function parseTabScore(input: unknown): TabParseResult {
     const score = record(input, 'score')
     const tuning = parseTuning(score.tuning)
     const timeSignature = parseTimeSignature(score.timeSignature)
-    const barTicks = (timeSignature[0] * 16) / timeSignature[1]
+    const barTicks = (timeSignature[0] * 48) / timeSignature[1]
     const bars = parseBars(score.bars, tuning.length, barTicks)
     checkLinks(bars)
     const endSeconds = secondsAfter(
