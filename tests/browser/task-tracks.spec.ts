@@ -224,6 +224,39 @@ test('finding no guitar while the guitar plays waits for playback to stop', asyn
   await expect(row(page, '원곡')).toHaveAttribute('data-playing', 'true')
 })
 
+test('a part changed elsewhere keeps the guitar already loaded', async ({
+  page,
+}) => {
+  await openTask(page, 'task-verse', '&refresh=150')
+  await expect(lane(page, '분리 기타')).toHaveAttribute(
+    'data-state',
+    'ready',
+    AUDIO_TIMEOUT,
+  )
+  const calls = (await separatedCalls(page)).length
+
+  // The section stays where it is and finishes again before this tab ever
+  // sees it running.
+  await page.evaluate(() => {
+    window.workspaceTest.reviseTaskOnServer('task-verse', {
+      sectionName: '벌스 1',
+      part: 'lead',
+      tuningId: 'e-standard',
+      rangeStartSeconds: 42.1,
+      rangeEndSeconds: 65.8,
+    })
+    window.workspaceTest.updateTaskOnServer('task-verse', {
+      processingStatus: 'completed',
+      progressPercent: null,
+      hasSeparatedAudio: true,
+    })
+  })
+  await expect(main(page).getByText('리드 기타', { exact: true })).toBeVisible()
+  // Audio asked for again would show as loading from the same render on.
+  expect(await lane(page, '분리 기타').getAttribute('data-state')).toBe('ready')
+  expect(await separatedCalls(page)).toHaveLength(calls)
+})
+
 test('no guitar leaves the guitar row flat and the original plays', async ({
   page,
 }) => {

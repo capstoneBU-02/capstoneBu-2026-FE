@@ -7,7 +7,6 @@ import { TimeRuler } from '../../waveform/TimeRuler.tsx'
 import { useElementWidth } from '../../waveform/useElementWidth.ts'
 import type { SongAudio } from '../../waveform/useSongAudio.ts'
 import { WaveformCanvas } from '../../waveform/WaveformCanvas.tsx'
-import type { WorkspaceTask } from '../model.ts'
 import {
   trackLead,
   trackWindow,
@@ -171,22 +170,21 @@ function TrackLane({
 // The section's tracks on one time ruler, in song time. The row that plays
 // stands out.
 export function TaskTracks({
-  task,
   tracks,
   audio,
   playback,
+  section,
   player,
   bannerTrack,
 }: {
-  task: WorkspaceTask
   player: SectionPlayback
   // The track whose failure the banner above shows, with its retry.
   bannerTrack: TrackId | null
-} & Pick<TaskAudio, 'tracks' | 'audio' | 'playback'>) {
+} & Pick<TaskAudio, 'tracks' | 'audio' | 'playback' | 'section'>) {
   const rulerRef = useRef<HTMLDivElement>(null)
   const rowsRef = useRef<HTMLDivElement>(null)
   const width = useElementWidth(rulerRef)
-  const windowOf = (id: TrackId) => trackWindow(id, task)
+  const windowOf = (id: TrackId) => trackWindow(id, section)
   return (
     <section className={styles.tracks} aria-label="트랙">
       <div className={styles.row}>
@@ -222,7 +220,7 @@ export function TaskTracks({
         <PlayPosition
           rowsRef={rowsRef}
           section={windowOf('input')}
-          lead={trackLead(playback, task)}
+          lead={trackLead(playback, section)}
           player={player}
         />
       </div>

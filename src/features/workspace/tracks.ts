@@ -19,7 +19,10 @@ type TrackTask = Pick<
   WorkspaceTask,
   'processingStatus' | 'failureKind' | 'hasSeparatedAudio'
 >
-type TaskSection = Pick<WorkspaceTask, 'rangeStartSeconds' | 'rangeEndSeconds'>
+export type TaskSection = Pick<
+  WorkspaceTask,
+  'rangeStartSeconds' | 'rangeEndSeconds'
+>
 
 function separatedContent(task: TrackTask): TrackContent {
   if (task.failureKind === 'no-guitar') return 'flat'
