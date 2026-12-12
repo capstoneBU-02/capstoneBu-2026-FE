@@ -37,9 +37,13 @@ export function useTaskAudio(
   { task, song }: TaskDetail,
   source: TaskAudioSource,
 ): TaskAudio {
-  const tracks = taskTracks(task, song.inputKind)
-  const preferred = preferredTrack(tracks)
   const input = useSongAudio(song.id, source.loadSongAudio, source.onExpired)
+  const tracks = taskTracks(
+    task,
+    song.inputKind,
+    input.state.status === 'failed',
+  )
+  const preferred = preferredTrack(tracks)
   // The listener's choice holds while its track has audio to play.
   const [choice, setChoice] = useState<TrackId | null>(null)
   const wanted = wantedTrack(tracks, choice)

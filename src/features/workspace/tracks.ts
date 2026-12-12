@@ -30,12 +30,21 @@ function separatedContent(task: TrackTask): TrackContent {
 
 // Rows top to bottom. Separated-guitar input skips separation (JOB-02);
 // a failed tab keeps the separated guitar (JOB-04).
+// The file of separated-guitar input is only on the page that uploaded it.
+// Where it fails to load, the guitar the server cut from it is the same sound.
 export function taskTracks(
   task: TrackTask,
   inputKind: SongInputKind,
+  inputFailed = false,
 ): readonly TaskTrack[] {
   if (inputKind === 'separated-guitar')
-    return [{ id: 'input', label: '올린 음원', content: 'audio' }]
+    return [
+      {
+        id: inputFailed && task.hasSeparatedAudio ? 'separated' : 'input',
+        label: '올린 음원',
+        content: 'audio',
+      },
+    ]
   return [
     { id: 'separated', label: '분리 기타', content: separatedContent(task) },
     { id: 'input', label: '원곡', content: 'audio' },

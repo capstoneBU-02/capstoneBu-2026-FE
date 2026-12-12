@@ -12,6 +12,7 @@ import {
   openWorkspace,
   sidebar,
   signIn,
+  TONE,
   uploadSong,
 } from './http-workspace.ts'
 
@@ -532,4 +533,56 @@ test('a workspace entered again lists its sections from the server and opens one
   await expect(original).toContainText('파형을 불러오지 못했어요.')
   // Entering again only reads.
   expect(changes).toEqual([])
+})
+
+test('a separated-guitar song entered again plays its section from the server', async ({
+  page,
+}) => {
+  // Track 9 is already the guitar. The file it was uploaded from went with
+  // the page, and the server keeps its section as stem 54.
+  const [separated] = fixtureData('tracks').items as Record<string, unknown>[]
+  const [chorus] = fixtureData('segments').items as Record<string, unknown>[]
+  listTrack(page, separated)
+  listSegment(page, { ...chorus, track_id: separated.track_id })
+  await page.route(`${API}/segments/31/processing-status`, (route) =>
+    answer(route, load('status-completed')),
+  )
+  await page.route(`${API}/tabs/88/result`, (route) =>
+    answer(route, load('tab-result')),
+  )
+  await page.route(`${API}/stems/54/playback`, (route) =>
+    answer(route, load('stem-playback')),
+  )
+  const downloads: string[] = []
+  await page.route('https://storage.example.com/**', (route) => {
+    downloads.push(new URL(route.request().url()).pathname)
+    return route.fulfill({
+      contentType: TONE.mimeType,
+      headers: { 'access-control-allow-origin': '*' },
+      body: TONE.buffer,
+    })
+  })
+
+  await signIn(page)
+  await sidebar(page)
+    .getByRole('button', { name: /^코러스/ })
+    .click()
+  await expect(page).toHaveURL(`${HARNESS}?view=task&task=31`)
+
+  const tracks = main(page)
+    .getByRole('region', { name: '트랙' })
+    .getByRole('listitem')
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('올린 음원')
+  await expect(tracks).toHaveAttribute('data-playing', 'true')
+  await expect(tracks.locator('[data-state]')).toHaveAttribute(
+    'data-state',
+    'ready',
+    { timeout: 15_000 },
+  )
+  const player = main(page).getByRole('region', { name: '구간 재생' })
+  await expect(player).toContainText('재생 트랙 올린 음원')
+  await player.getByRole('button', { name: '재생', exact: true }).click()
+  await expect(player.getByRole('button', { name: '일시정지' })).toBeVisible()
+  expect(downloads).toEqual(['/stems/54/guitar.wav'])
 })
