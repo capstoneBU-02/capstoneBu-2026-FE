@@ -83,6 +83,24 @@ test('separated-guitar input has one row for the uploaded audio (JOB-02)', () =>
     ])
 })
 
+test('separated-guitar input whose file is gone plays the guitar the server cut from it', () => {
+  const lost = (task) =>
+    taskTracks(task, 'separated-guitar', true).map(
+      (track) => `${track.id}:${track.label}:${track.content}`,
+    )
+  assert.deepEqual(lost({ ...base, hasSeparatedAudio: true }), [
+    'separated:올린 음원:audio',
+  ])
+  // Nothing is cut yet: the row keeps the file that failed, with its retry.
+  assert.deepEqual(lost(base), ['input:올린 음원:audio'])
+  // The original has its own separated row, so a lost file changes nothing.
+  const both = { ...base, hasSeparatedAudio: true }
+  assert.deepEqual(
+    taskTracks(both, 'original', true),
+    taskTracks(both, 'original', false),
+  )
+})
+
 test('the separated guitar plays once it exists, the input until then', () => {
   const pick = (task, inputKind) => preferredTrack(taskTracks(task, inputKind))
   assert.equal(pick({ ...base, hasSeparatedAudio: true }), 'separated')
