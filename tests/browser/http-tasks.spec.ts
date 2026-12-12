@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { encodeWav } from '../../src/features/recording/wavEncoder.ts'
 import { expect, test } from './http-test.ts'
 import {
   API,
@@ -12,7 +13,6 @@ import {
   openWorkspace,
   sidebar,
   signIn,
-  TONE,
   uploadSong,
 } from './http-workspace.ts'
 
@@ -553,14 +553,32 @@ test('a separated-guitar song entered again plays its section from the server', 
   await page.route(`${API}/stems/54/playback`, (route) =>
     answer(route, load('stem-playback')),
   )
+  // As long as the section alone: 00:12.3–00:27.8 of the song.
+  const guitar = encodeWav(
+    Float32Array.from({ length: 15.5 * 8_000 }, (_, index) =>
+      Math.sin((2 * Math.PI * 220 * index) / 8_000),
+    ),
+    8_000,
+  )
+  const body = Buffer.from(await guitar.arrayBuffer())
   const downloads: string[] = []
   await page.route('https://storage.example.com/**', (route) => {
     downloads.push(new URL(route.request().url()).pathname)
     return route.fulfill({
-      contentType: TONE.mimeType,
+      contentType: 'audio/wav',
       headers: { 'access-control-allow-origin': '*' },
-      body: TONE.buffer,
+      body,
     })
+  })
+  // Where in its audio each sound started, in seconds.
+  await page.addInitScript(() => {
+    const offsets: number[] = []
+    Object.assign(window, { startedAt: offsets })
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      offsets.push(offset ?? 0)
+      start.call(this, when, offset, duration)
+    }
   })
 
   await signIn(page)
@@ -582,7 +600,14 @@ test('a separated-guitar song entered again plays its section from the server', 
   )
   const player = main(page).getByRole('region', { name: '구간 재생' })
   await expect(player).toContainText('재생 트랙 올린 음원')
+  // The whole cut, from its own start: the song's 12.3 s is its 0.
+  await expect(player).toContainText('/ 00:15.5')
   await player.getByRole('button', { name: '재생', exact: true }).click()
   await expect(player.getByRole('button', { name: '일시정지' })).toBeVisible()
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { startedAt: number[] }).startedAt,
+    ),
+  ).toEqual([0])
   expect(downloads).toEqual(['/stems/54/guitar.wav'])
 })
