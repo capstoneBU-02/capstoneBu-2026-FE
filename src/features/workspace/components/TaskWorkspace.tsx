@@ -193,12 +193,12 @@ function TaskWorkspace({
   const takeSection = session.selected ?? task
   const announcement = useStatusAnnouncement(detail)
   const taskAudio = useTaskAudio(detail, source)
-  const { tracks, playback, choices, onPlayingChange } = taskAudio
+  const { tracks, playback, section, choices, onPlayingChange } = taskAudio
   const playbackState = taskAudio.audio[playback]?.state
   // One player for the task: switching tracks plays on from the same time.
   const player = useSectionPlayer(
     playbackState?.status === 'ready' ? playbackState.buffer : null,
-    trackRange(playback, task),
+    trackRange(playback, section),
   )
   useEffect(() => {
     onPlayingChange(player.playing)
@@ -347,7 +347,6 @@ function TaskWorkspace({
           hidden={view !== 'tab'}
         >
           <TaskTracks
-            task={task}
             {...taskAudio}
             player={player}
             bannerTrack={playbackFailed ? playback : null}
